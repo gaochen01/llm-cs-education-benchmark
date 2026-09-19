@@ -1,0 +1,9 @@
+# Inferred from source imports; original experiment versions were not recorded.
+pandas
+openpyxl
+requests
+chardet
+openai
+httpx
+tenacity
+urllib3
