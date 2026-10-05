@@ -92,7 +92,13 @@ Please answer each question according to the following requirements:
    - Rate confidence (1-5): 1 = No confidence, 5 = Highly confident
 
 4. Question Classification (Field name: "classification"):
-   - Classify as "Lower-order" or "Higher-order"
+   - Use revised Bloom's taxonomy with the following grouping for this study:
+   - Lower-order: Remember (recall or recognize facts), Understand (explain or interpret concepts), and Apply (use a rule or procedure to solve a concrete problem).
+   - Higher-order: Analyze (examine relationships or structure), Evaluate (judge alternatives against criteria), and Create (produce an original solution or product).
+   - Apply belongs to Lower-order in this study.
+   - Classify the cognitive process required by the question, not its perceived difficulty, your answer correctness, or your confidence.
+   - If several cognitive processes are required, use the highest level necessary for a correct solution, not an optional more complex approach.
+   - Return exactly "Lower-order" or "Higher-order" in the classification field.
 
 5. Classification Confidence Rating (Field name: "confidence_classification_likert"):
    - Rate confidence in classification (1-5)
@@ -203,20 +209,23 @@ Additional Example JSON for multiple-choice:
                 # Fallback: 更稳健地从文本中提取所有可能的选项字母
                 answer_match = re.search(r'"answerletter":\s*"([A-E]+)"', answer_content)
                 reasoning_match = re.search(r'"reasoning":\s*"([^"]*)"', answer_content)
-                classification_match = re.search(r'"classification":\s*"(Lower-order|Higher-order)"', answer_content)
+                # Recover only an explicit, unambiguous classification field.
+                labels = {label.lower() for label in re.findall(
+                    r'(?:^|[,{])\s*"?classification"?\s*:\s*"?(Lower-order|Higher-order)"?\s*(?=[,}\r\n]|$)',
+                    answer_content, re.IGNORECASE | re.MULTILINE)}
+                classification = next(iter(labels)).capitalize() if len(labels) == 1 else "Unknown"
 
                 if answer_match:
                     extracted = answer_match.group(1).upper()
                     letters = sorted(set(re.findall(r'[A-E]', extracted)))
                     answer = ''.join(letters) if letters else "ERROR"
                     reasoning = reasoning_match.group(1) if reasoning_match else "无法解析推理过程"
-                    classification = classification_match.group(1) if classification_match else "Lower-order"
                     result = {
                         "answerletter": answer,
                         "reasoning": reasoning,
                         "confidence_answer_likert": "3",
                         "classification": classification,
-                        "confidence_classification_likert": "4"
+                        "confidence_classification_likert": ""
                     }
                 else:
                     # 最后的备选方案：从整个响应中提取所有 A-E
@@ -226,8 +235,8 @@ Additional Example JSON for multiple-choice:
                         "answerletter": answer,
                         "reasoning": answer_content[:200],
                         "confidence_answer_likert": "2",
-                        "classification": "Lower-order",
-                        "confidence_classification_likert": "3"
+                        "classification": classification,
+                        "confidence_classification_likert": ""
                     }
             
             print(f"Llama API返回结果: {json.dumps(result, ensure_ascii=False, indent=2)}")

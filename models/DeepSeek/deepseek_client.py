@@ -148,7 +148,13 @@ Please answer each question according to the following requirements:
      - 5 = Highly confident
 
 4. Question Classification (Field name: "classification"):
-   - Classify as either "Lower-order" or "Higher-order"
+   - Use revised Bloom's taxonomy with the following grouping for this study:
+   - Lower-order: Remember (recall or recognize facts), Understand (explain or interpret concepts), and Apply (use a rule or procedure to solve a concrete problem).
+   - Higher-order: Analyze (examine relationships or structure), Evaluate (judge alternatives against criteria), and Create (produce an original solution or product).
+   - Apply belongs to Lower-order in this study.
+   - Classify the cognitive process required by the question, not its perceived difficulty, your answer correctness, or your confidence.
+   - If several cognitive processes are required, use the highest level necessary for a correct solution, not an optional more complex approach.
+   - Return exactly "Lower-order" or "Higher-order" in the classification field.
 
 5. Classification Confidence Rating (Field name: "confidence_classification_likert"):
    - Rate your confidence in classification (1-5)

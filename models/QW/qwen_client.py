@@ -102,7 +102,13 @@ Please answer each question according to the following requirements:
    - Rate confidence (1-5): 1 = No confidence, 5 = Highly confident
 
 4. Question Classification (Field name: "classification"):
-   - Classify as "Lower-order" or "Higher-order"
+   - Use revised Bloom's taxonomy with the following grouping for this study:
+   - Lower-order: Remember (recall or recognize facts), Understand (explain or interpret concepts), and Apply (use a rule or procedure to solve a concrete problem).
+   - Higher-order: Analyze (examine relationships or structure), Evaluate (judge alternatives against criteria), and Create (produce an original solution or product).
+   - Apply belongs to Lower-order in this study.
+   - Classify the cognitive process required by the question, not its perceived difficulty, your answer correctness, or your confidence.
+   - If several cognitive processes are required, use the highest level necessary for a correct solution, not an optional more complex approach.
+   - Return exactly "Lower-order" or "Higher-order" in the classification field.
 
 5. Classification Confidence Rating (Field name: "confidence_classification_likert"):
    - Rate confidence in classification (1-5)
@@ -181,17 +187,20 @@ Your thinking process will be captured separately in reasoning_content.'''
             except json.JSONDecodeError:
                 # Fallback: Extract answer from reasoning_content
                 letters = re.findall(r'[A-E]', reasoning_content.upper())
-                classification_match = re.search(r'Classification:\s*(Lower-order|Higher-order)', reasoning_content, re.IGNORECASE)
+                # Recover only explicit labels; disagreement remains unknown.
+                labels = {label.lower() for label in re.findall(
+                    r'(?:^|[,{])\s*"?classification"?\s*:\s*"?(Lower-order|Higher-order)"?\s*(?=[,}\r\n]|$)',
+                    answer_content + "\n" + reasoning_content, re.IGNORECASE | re.MULTILINE)}
                 reasoning_text = reasoning_content[:500]
                 answer = ''.join(sorted(set(letters))) if letters else "ERROR"
-                classification = classification_match.group(1) if classification_match else "Lower-order"
+                classification = next(iter(labels)).capitalize() if len(labels) == 1 else "Unknown"
                 
                 result = {
                     "answerletter": answer,
                     "reasoning": reasoning_text,
                     "confidence_answer_likert": "3",
                     "classification": classification,
-                    "confidence_classification_likert": "4"
+                    "confidence_classification_likert": ""
                 }
             
             result["reasoning_content"] = reasoning_content

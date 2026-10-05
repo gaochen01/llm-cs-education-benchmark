@@ -152,7 +152,13 @@ Requirements:
 - Keep reasoning concise (max 100 words)
 - Provide explanation in {output_language}
 - Rate confidence 1-5 (1=No confidence, 5=Highly confident)
-- Classify as "Lower-order" or "Higher-order"
+- Use revised Bloom's taxonomy with the following grouping for this study:
+- Lower-order: Remember (recall or recognize facts), Understand (explain or interpret concepts), and Apply (use a rule or procedure to solve a concrete problem).
+- Higher-order: Analyze (examine relationships or structure), Evaluate (judge alternatives against criteria), and Create (produce an original solution or product).
+- Apply belongs to Lower-order in this study.
+- Classify the cognitive process required by the question, not its perceived difficulty, your answer correctness, or your confidence.
+- If several cognitive processes are required, use the highest level necessary for a correct solution, not an optional more complex approach.
+- Return exactly "Lower-order" or "Higher-order" in the classification field.
 """
 
             headers = {
@@ -202,8 +208,8 @@ Requirements:
                     "answerletter": "ERROR",
                     "reasoning": "API返回空内容",
                     "confidence_answer_likert": "1",
-                    "classification": "Lower-order",
-                    "confidence_classification_likert": "1"
+                    "classification": "Unknown",
+                    "confidence_classification_likert": ""
                 }
                 return result
 
@@ -218,6 +224,11 @@ Requirements:
                 # 尝试从非JSON格式中提取信息
                 answer_match = re.search(r'"answerletter":\s*"([A-E]+)"', answer_content)
                 reasoning_match = re.search(r'"reasoning":\s*"([^"]*)"', answer_content)
+                # Recover only an explicit, unambiguous classification field.
+                labels = {label.lower() for label in re.findall(
+                    r'(?:^|[,{])\s*"?classification"?\s*:\s*"?(Lower-order|Higher-order)"?\s*(?=[,}\r\n]|$)',
+                    answer_content, re.IGNORECASE | re.MULTILINE)}
+                classification = next(iter(labels)).capitalize() if len(labels) == 1 else "Unknown"
                 
                 if answer_match:
                     extracted = answer_match.group(1).upper()
@@ -228,8 +239,8 @@ Requirements:
                         "answerletter": answer,
                         "reasoning": reasoning,
                         "confidence_answer_likert": "3",
-                        "classification": "Lower-order",
-                        "confidence_classification_likert": "3"
+                        "classification": classification,
+                        "confidence_classification_likert": ""
                     }
                 else:
                     letters = re.findall(r'[A-E]', answer_content.upper())
@@ -238,8 +249,8 @@ Requirements:
                         "answerletter": answer,
                         "reasoning": answer_content[:100],
                         "confidence_answer_likert": "2",
-                        "classification": "Lower-order",
-                        "confidence_classification_likert": "2"
+                        "classification": classification,
+                        "confidence_classification_likert": ""
                     }
 
             print(f"ChatGPT API返回结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
