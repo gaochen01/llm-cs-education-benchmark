@@ -28,7 +28,7 @@ def is_chinese_char(char):
     """检查字符是否为中文字符，包含 CJK 统一汉字和扩展字符"""
     return ('\u4e00' <= char <= '\u9fff' or 
             '\u3400' <= char <= '\u4dbf' or 
-            '\u20000' <= char <= '\u2a6df')
+            '\U00020000' <= char <= '\U0002a6df')
 
 def is_punctuation(char):
     """检查字符是否为标点符号（仅限ASCII和CJK标点，不包括全角字母）"""
@@ -43,7 +43,7 @@ def clean_illegal_chars(text):
     if not isinstance(text, str):
         text = str(text)
     text = fullwidth_to_halfwidth(text)
-    cleaned = re.sub(r'[\x00-\x1F\x7F]', '', text)
+    cleaned = re.sub(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', '', text)
     logging.debug(f'清理非法字符: 输入={text[:100]}..., 输出={cleaned[:100]}..., 长度={len(cleaned)}')
     return cleaned
 
@@ -104,6 +104,11 @@ def mask_chinese_words(text, mask_prob=0.2):
         logging.warning(f'无效输入: 文本={text}')
         return text, "无单词可掩码"
 
+    if mask_prob == 0:
+        return text, "未应用掩码"
+    if not 0 <= mask_prob <= 1:
+        raise ValueError("mask_prob 必须在 0 到 1 之间")
+
     # 清理输入文本
     cleaned_text = clean_illegal_chars(text)
     logging.debug(f'清理后的输入: {cleaned_text}')
@@ -154,7 +159,7 @@ def mask_code(code, mask_prob):
         return code, "无单词可掩码"
     
     # 修改点：确保至少掩码一个单词（如果有可掩码单词）
-    num_to_mask = max(1, round(mask_prob * num_eligible)) if num_eligible > 0 else 0
+    num_to_mask = max(1, round(mask_prob * num_eligible)) if mask_prob > 0 else 0
     if num_to_mask > num_eligible:
         num_to_mask = num_eligible
     
@@ -212,7 +217,7 @@ def mask_prompt(text, mask_prob):
         return text, "无单词可掩码"
     
     # 修改点：确保至少掩码一个单词（如果有可掩码单词）
-    num_to_mask = max(1, round(mask_prob * num_eligible)) if num_eligible > 0 else 0
+    num_to_mask = max(1, round(mask_prob * num_eligible)) if mask_prob > 0 else 0
     if num_to_mask > num_eligible:
         num_to_mask = num_eligible
     
@@ -263,8 +268,9 @@ class ChineseExcelMasker:
             if self.question_column not in self.df.columns:
                 logging.error(f'未找到列 \'{self.question_column}\' 在 {input_path}')
                 raise ValueError(f'未找到列 \'{self.question_column}\' 在 {input_path}')
-            self.df[self.question_column] = self.df[self.question_column].apply(clean_illegal_chars)
             self.df = self.df[self.df[self.question_column].notnull() & (self.df[self.question_column] != '')]
+            self.df = self.df.copy()
+            self.df[self.question_column] = self.df[self.question_column].astype(str)
             logging.info(f'成功加载 Excel 文件: {input_path}, 有效行数={len(self.df)}')
         except Exception as e:
             logging.error(f'无法读取 Excel 文件: {str(e)}')
@@ -277,7 +283,6 @@ class ChineseExcelMasker:
             logging.warning(f'无效文本: {text}')
             return text, "空文本或无效文本"
         smeared_text, details = mask_chinese_words(text, mask_prob=mask_prob)
-        smeared_text = clean_illegal_chars(smeared_text)
         logging.debug(f'应用掩码: 输入={text[:100]}..., 输出={smeared_text[:100]}..., 详情={details}')
         return smeared_text, details
 
@@ -299,14 +304,13 @@ class ChineseExcelMasker:
                     lambda x: self.apply_masking(x, mask_prob)
                 )
             )
-            df_masked['Smeared_Questions'] = df_masked['Smeared_Questions'].apply(clean_illegal_chars)
             df_masked.to_excel(output_path, index=False, engine='openpyxl')
             mask_count = df_masked['Smearing_Details'].str.contains("掩码单词").sum()
             print(f"生成掩码数据集: {output_path} (对 {mask_count} 行应用了掩码)")
             logging.info(f'生成掩码数据集: {output_path}, 掩码行数={mask_count}')
         except Exception as e:
             logging.error(f'生成数据集时出错: {str(e)}')
-            print(f'生成数据集时出错: {str(e)}')
+            raise
 
 if __name__ == "__main__":
     input_file = str(_RELEASE_ROOT / 'data/multiple_ccna_english.xlsx')
@@ -318,4 +322,4 @@ if __name__ == "__main__":
         masker.generate_masked_file(output_file_path, mask_prob)
     except Exception as e:
         logging.error(f'程序运行出错: {str(e)}')
-        print(f'错误: {str(e)}')
+        raise

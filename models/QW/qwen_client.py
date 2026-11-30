@@ -7,6 +7,10 @@ import httpx
 import random
 import re
 
+from models.answer_response import parse_answer_response
+from models.difficulty_response import parse_difficulty
+
+
 class QwenClientWithRole:
     def __init__(self, api_key):
         self.api_key = api_key
@@ -28,7 +32,8 @@ class QwenClientWithRole:
         self.model_name = "qwen-plus-latest"
         
     def _get_expert_role(self, file_path):
-        if "Java" in file_path or "java" in file_path.lower():
+        path = str(file_path).lower()
+        if "java" in path or "ocjp" in path:
             return """You are a Java expert answering choice-based questions. Please analyze based on:
 
 1. Code logic and output prediction
@@ -37,7 +42,7 @@ class QwenClientWithRole:
 4. Complex scenario analysis (inheritance, exceptions, generics)
 
 Please carefully analyze the question and provide accurate answers."""
-        elif "CCNA" in file_path or "软考" in file_path:
+        elif "ccna" in path or "network" in path or "软考" in path:
             return """You are a network expert answering choice-based questions. Please focus on:
 
 1. Network protocols and standards
@@ -46,7 +51,7 @@ Please carefully analyze the question and provide accurate answers."""
 4. Network design and optimization
 
 Please provide accurate answers based on your expertise."""
-        elif "非专业" in file_path:
+        elif "icdl" in path or "office" in path or "非专业" in path:
             return """You are an office worker who is proficient in office software applications and possesses extensive knowledge in this field. 
 You have many years of practical experience and are well-versed in various office software operations.
 
@@ -179,34 +184,11 @@ Your thinking process will be captured separately in reasoning_content.'''
                     is_answering = True
                     answer_content += delta.content
             
-            if not answer_content:
+            if not answer_content and not reasoning_content:
                 raise Exception("API返回的answer_content为空")
                 
-            try:
-                result = json.loads(answer_content)
-            except json.JSONDecodeError:
-                # Fallback: Extract answer from reasoning_content
-                answer_line = re.search(
-                    r'(?im)^[ \t]*(?:(?:final[ \t]+)?answers?[ \t]*:[ \t]*)?([A-F]+(?:[ \t,、]+[A-F]+)*)[ \t]*[.。]?[ \t]*$',
-                    (answer_content + "\n" + reasoning_content),
-                )
-                letters = re.findall(r'[A-F]', answer_line.group(1).upper()) if answer_line else []
-                # Recover only explicit labels; disagreement remains unknown.
-                labels = {label.lower() for label in re.findall(
-                    r'(?:^|[,{])\s*"?classification"?\s*:\s*"?(Lower-order|Higher-order)"?\s*(?=[,}\r\n]|$)',
-                    answer_content + "\n" + reasoning_content, re.IGNORECASE | re.MULTILINE)}
-                reasoning_text = reasoning_content[:500]
-                answer = ''.join(sorted(set(letters))) if letters else "ERROR"
-                classification = next(iter(labels)).capitalize() if len(labels) == 1 else "Unknown"
-                
-                result = {
-                    "answerletter": answer,
-                    "reasoning": reasoning_text,
-                    "confidence_answer_likert": "3",
-                    "classification": classification,
-                    "confidence_classification_likert": ""
-                }
-            
+            result = parse_answer_response(answer_content, reasoning_fallback=reasoning_content)
+
             result["reasoning_content"] = reasoning_content
             print(f"API返回结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
             return result
@@ -285,27 +267,7 @@ Your thinking process will be captured separately in reasoning_content.'''
             if not answer_content:
                 raise Exception("API返回的answer_content为空")
 
-            try:
-                result = json.loads(answer_content)
-            except json.JSONDecodeError:
-                # Fallback: try to extract a single digit 1-5 as difficulty
-                match = re.search(r'\b([1-5])\b', answer_content)
-                if not match:
-                    match = re.search(r'\b([1-5])\b', reasoning_content)
-                difficulty = match.group(1) if match else "3"
-                result = {"difficulty_likert": difficulty}
-
-            if "difficulty_likert" not in result:
-                # Normalize possibly different key names
-                for k in list(result.keys()):
-                    if k.lower() in ["difficulty", "difficulty_score", "likert", "difficulty_level"]:
-                        result["difficulty_likert"] = str(result[k]).strip()
-                        break
-
-            # sanitize value
-            value = str(result.get("difficulty_likert", "3")).strip()
-            value = re.sub(r"[^1-5]", "", value)[:1] or "3"
-            result["difficulty_likert"] = value
+            result = parse_difficulty(answer_content)
 
             result["reasoning_content"] = reasoning_content
             print(f"API难度评估结果: {json.dumps(result, ensure_ascii=False, indent=2)}")

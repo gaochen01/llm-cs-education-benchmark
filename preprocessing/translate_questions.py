@@ -1,24 +1,16 @@
-
-# Configuration added for the code distribution.
-import os as _release_os
-from pathlib import Path as _ReleasePath
-_RELEASE_ROOT = _ReleasePath(__file__).resolve().parents[1]
-
-import pandas as pd
-import time  # 可选：用于控制请求速度
+"""Translate an exam workbook, validating each question and option before export."""
 import os
 import re
+import tempfile
+import time
+from pathlib import Path
+
+import pandas as pd
 from openai import OpenAI
 
-# 初始化 API 客户端（使用有效的 API Key）
-# 从环境变量读取密钥，不提供内置密钥
-api_key = _release_os.environ["DEEPSEEK_API_KEY"]
-client = OpenAI(
-    base_url="https://api.deepseek.com/",
-    api_key=api_key
-)
+_RELEASE_ROOT = Path(__file__).resolve().parents[1]
 
-# 语言检测函数
+
 def detect_language(text):
     """
     检测文本语言，返回 'chinese' 或 'english'
@@ -47,31 +39,35 @@ def detect_language(text):
     chinese_ratio = chinese_chars / total_chars
     return 'chinese' if chinese_ratio > 0.2 else 'english'
 
-# 测试API连接
-def test_api_connection():
-    try:
-        response = client.chat.completions.create(
-            model="deepseek-chat",
-            messages=[{"role": "user", "content": "Hello"}],
-            max_tokens=10
-        )
-        print("API连接测试成功！")
-        return True
-    except Exception as e:
-        print(f"API连接测试失败：{e}")
-        return False
 
-# 定义一个函数，对单行数据进行合并、调用翻译 API 并解析返回的结果
-def translate_row(row, columns, file_language):
-    # 使用传入的列名列表，动态适应不同的文件结构
-    
-    # 将 Excel 每一行内容构造为一个保持列标识的文本段
-    combined_text = ""
-    for col in columns:
-        # 检查该列是否有值（允许部分为空）
-        if pd.notnull(row[col]):
-            combined_text += f"{col}: {row[col]}\n"
-    
+def parse_translation(text, columns, expected):
+    headers = "|".join(re.escape(col) for col in columns)
+    header = re.compile(rf"^[ \t]*({headers})[ \t]*[:：] ?(.*)$")
+    values = {}
+    current = None
+    for line in (text or "").splitlines():
+        match = header.match(line)
+        if match:
+            current, first = match.groups()
+            if current in values:
+                raise ValueError(f"Duplicate translated column: {current}")
+            values[current] = [first] if first else []
+        elif current is not None:
+            values[current].append(line)
+        elif line.strip():
+            raise ValueError("Unexpected text before the first translated column")
+    result = {col: "\n".join(values.get(col, [])).strip("\n") for col in columns}
+    for col, value in result.items():
+        if bool(value.strip()) != (col in expected):
+            raise ValueError(f"Missing or unexpected translation for {col}")
+    return result
+
+
+def translate_row(row, columns, file_language, client):
+    expected = [col for col in columns if pd.notna(row[col]) and str(row[col]).strip()]
+    if not expected:
+        return {col: "" for col in columns}
+    combined_text = "\n".join(f"{col}: {row[col]}" for col in expected)
     # 使用文件级别的语言检测结果，而不是逐行检测
     if file_language == 'chinese':
         source_lang = "中文"
@@ -120,111 +116,43 @@ def translate_row(row, columns, file_language):
         ]
     )
     
-    # 提取翻译后的文本
-    translated_text = response.choices[0].message.content.strip()
-    
-    # 初始化返回的字典，方便将翻译结果拆分到各个列中
-    translated_row = {col: "" for col in columns}
-    
-    # 改进的解析逻辑：按列名分割内容
-    current_column = None
-    current_content = []
-    
-    for line in translated_text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-            
-        # 检查是否是列名开头
-        found_column = None
-        for col in columns:
-            if line.startswith(col + ":"):
-                found_column = col
+    return parse_translation(response.choices[0].message.content, columns, expected)
+
+
+def translate_workbook(input_file, output_file, client):
+    df = pd.read_excel(input_file)
+    columns = [col for col in df.columns if re.fullmatch(r"question|choices[A-F]", str(col), re.I)]
+    if not any(col.lower() == "question" for col in columns):
+        raise ValueError("Input workbook needs a Question column")
+    sample = " ".join(str(value) for row in df[columns].head(3).itertuples(index=False, name=None)
+                      for value in row if pd.notna(value))
+    file_language = detect_language(sample)
+    translated = df.astype({col: object for col in columns})
+    for pos, (idx, row) in enumerate(df.iterrows(), start=2):
+        for attempt in range(1, 4):
+            try:
+                values = translate_row(row, columns, file_language, client)
                 break
-        
-        if found_column:
-            # 保存之前列的内容
-            if current_column and current_content:
-                translated_row[current_column] = "\n".join(current_content).strip()
-            
-            # 开始新列
-            current_column = found_column
-            # 提取冒号后的内容
-            content = line.split(":", 1)[1].strip()
-            current_content = [content] if content else []
-        else:
-            # 继续当前列的内容
-            if current_column:
-                current_content.append(line)
-    
-    # 保存最后一列的内容
-    if current_column and current_content:
-        translated_row[current_column] = "\n".join(current_content).strip()
-    
-    return translated_row
-
-# 测试API连接
-print("正在测试API连接...")
-if not test_api_connection():
-    print("API连接失败，请检查API密钥是否有效。")
-    exit(1)
-
-# 读取 Excel 文件（假设文件名为 input.xlsx，且文件中已有指定的列）
-input_file = str(_RELEASE_ROOT / 'data/非专业/ICDL_single_english.xlsx')
-df = pd.read_excel(input_file)
-
-# 动态获取列名
-columns = df.columns.tolist()
-print(f"检测到文件列名: {columns}")
-
-# 检测文件整体语言
-sample_text = ""
-for idx in range(min(3, len(df))):
-    for col in columns:
-        if pd.notnull(df.iloc[idx][col]):
-            sample_text += str(df.iloc[idx][col]) + " "
-file_language = detect_language(sample_text)
-print(f"检测到文件语言: {file_language}")
-if file_language == 'chinese':
-    print("将进行中文到英文的翻译")
-elif file_language == 'english':
-    print("将进行英文到中文的翻译")
-else:
-    print("语言检测不确定，将根据每行内容动态判断")
-
-# 用于存放翻译后的结果，每一行为一个字典，键为各列名
-translated_results = []
-# 遍历 Excel 中的每一行进行翻译
-for idx, row in df.iterrows():
-    print(f"正在翻译第 {idx+1} 行...")
-    max_retries = 3
-    retry_count = 0
-    
-    while retry_count < max_retries:
-        try:
-            result = translate_row(row, columns, file_language)
-            translated_results.append(result)
-            break  # 成功则跳出重试循环
-        except Exception as e:
-            retry_count += 1
-            print(f"第 {idx+1} 行翻译出错（尝试 {retry_count}/{max_retries}）：{e}")
-            
-            if retry_count >= max_retries:
-                print(f"第 {idx+1} 行翻译失败，保留原始内容")
-                # 若发生错误，保留原始内容而不是填充为空
-                original_row = {col: row[col] if pd.notnull(row[col]) else "" for col in columns}
-                translated_results.append(original_row)
-            else:
-                # 重试前等待更长时间
+            except Exception as exc:
+                if attempt == 3:
+                    raise RuntimeError(f"Translation failed at Excel row {pos}: {exc}") from exc
                 time.sleep(2)
-    
-    # 可选：加延时以防止接口速率限制
-    time.sleep(0.5)
+        for col, value in values.items():
+            translated.at[idx, col] = value
+        time.sleep(0.5)
 
-# 将翻译后的字典列表转换成 DataFrame
-df_translated = pd.DataFrame(translated_results)
+    output_file = Path(output_file)
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=output_file.parent, suffix=".xlsx", delete=False) as temp:
+        temp_path = Path(temp.name)
+    try:
+        translated.to_excel(temp_path, index=False)
+        temp_path.replace(output_file)
+    finally:
+        temp_path.unlink(missing_ok=True)
 
-# 保存到新的 Excel 文件中
-output_file = str(_RELEASE_ROOT / 'data/翻译文本/ICDL.chinese.xlsx')
-df_translated.to_excel(output_file, index=False)
-print(f"翻译完成，结果已保存到 {output_file}")
+
+if __name__ == "__main__":
+    client = OpenAI(base_url="https://api.deepseek.com/", api_key=os.environ["DEEPSEEK_API_KEY"])
+    translate_workbook(_RELEASE_ROOT / "data/非专业/ICDL_single_english.xlsx",
+                       _RELEASE_ROOT / "data/翻译文本/ICDL.chinese.xlsx", client)

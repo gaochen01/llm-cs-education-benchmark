@@ -6,6 +6,9 @@ import random
 import re
 import hashlib
 
+from models.answer_response import parse_answer_response
+from models.difficulty_response import parse_difficulty
+
 
 class ChatGPTClientWithRole:
     def __init__(self, api_key, site_url="", site_name="", provider=None, model_name=None, base_url=None):
@@ -40,7 +43,8 @@ class ChatGPTClientWithRole:
                 self.model_name = "gpt-5"
 
     def _get_expert_role(self, file_path):
-        if "Java" in file_path or "java" in file_path.lower():
+        path = str(file_path).lower()
+        if "java" in path or "ocjp" in path:
             return """You are a Java expert answering choice-based questions. Please analyze based on:
 
 1. Code logic and output prediction
@@ -49,7 +53,7 @@ class ChatGPTClientWithRole:
 4. Complex scenario analysis (inheritance, exceptions, generics)
 
 Please carefully analyze the question and provide accurate answers."""
-        elif "CCNA" in file_path or "软考" in file_path:
+        elif "ccna" in path or "network" in path or "软考" in path:
             return """You are a network expert answering choice-based questions. Please focus on:
 
 1. Network protocols and standards
@@ -58,7 +62,7 @@ Please carefully analyze the question and provide accurate answers."""
 4. Network design and optimization
 
 Please provide accurate answers based on your expertise."""
-        elif "非专业" in file_path:
+        elif "icdl" in path or "office" in path or "非专业" in path:
             return """You are an office worker who is proficient in office software applications and possesses extensive knowledge in this field. 
 You have many years of practical experience and are well-versed in various office software operations.
 
@@ -203,59 +207,7 @@ Requirements:
             message = choice["message"]
             answer_content = message["content"]
 
-            if not answer_content:
-                result = {
-                    "answerletter": "ERROR",
-                    "reasoning": "API返回空内容",
-                    "confidence_answer_likert": "1",
-                    "classification": "Unknown",
-                    "confidence_classification_likert": ""
-                }
-                return result
-
-            try:
-                answer_content = answer_content.strip()
-                if answer_content.startswith("```json"):
-                    answer_content = answer_content.replace("```json", "").replace("```", "").strip()
-                elif answer_content.startswith("```"):
-                    answer_content = answer_content.replace("```", "").strip()
-                result = json.loads(answer_content)
-            except json.JSONDecodeError:
-                # 尝试从非JSON格式中提取信息
-                answer_match = re.search(r'"answerletter":\s*"([A-F]+)"', answer_content)
-                reasoning_match = re.search(r'"reasoning":\s*"([^"]*)"', answer_content)
-                # Recover only an explicit, unambiguous classification field.
-                labels = {label.lower() for label in re.findall(
-                    r'(?:^|[,{])\s*"?classification"?\s*:\s*"?(Lower-order|Higher-order)"?\s*(?=[,}\r\n]|$)',
-                    answer_content, re.IGNORECASE | re.MULTILINE)}
-                classification = next(iter(labels)).capitalize() if len(labels) == 1 else "Unknown"
-                
-                if answer_match:
-                    extracted = answer_match.group(1).upper()
-                    letters = sorted(set(re.findall(r'[A-F]', extracted)))
-                    answer = ''.join(letters) if letters else "ERROR"
-                    reasoning = reasoning_match.group(1) if reasoning_match else "无法解析推理过程"
-                    result = {
-                        "answerletter": answer,
-                        "reasoning": reasoning,
-                        "confidence_answer_likert": "3",
-                        "classification": classification,
-                        "confidence_classification_likert": ""
-                    }
-                else:
-                    answer_line = re.search(
-                        r'(?im)^[ \t]*(?:(?:final[ \t]+)?answers?[ \t]*:[ \t]*)?([A-F]+(?:[ \t,、]+[A-F]+)*)[ \t]*[.。]?[ \t]*$',
-                        answer_content,
-                    )
-                    letters = re.findall(r'[A-F]', answer_line.group(1).upper()) if answer_line else []
-                    answer = ''.join(sorted(set(letters))) if letters else "ERROR"
-                    result = {
-                        "answerletter": answer,
-                        "reasoning": answer_content[:100],
-                        "confidence_answer_likert": "2",
-                        "classification": classification,
-                        "confidence_classification_likert": ""
-                    }
+            result = parse_answer_response(answer_content)
 
             print(f"ChatGPT API返回结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
             return result
@@ -348,35 +300,13 @@ Example JSON Format:
             message = choice["message"]
             answer_content = message["content"]
 
-            if not answer_content:
-                return {"difficulty_likert": "3"}  # 默认中等难度
-
-            try:
-                answer_content = answer_content.strip()
-                if answer_content.startswith("```json"):
-                    answer_content = answer_content.replace("```json", "").replace("```", "").strip()
-                elif answer_content.startswith("```"):
-                    answer_content = answer_content.replace("```", "").strip()
-                result = json.loads(answer_content)
-            except json.JSONDecodeError:
-                # 尝试从文本中提取难度等级
-                difficulty_match = re.search(r'"difficulty_likert":\s*"([1-5])"', answer_content)
-                if difficulty_match:
-                    result = {"difficulty_likert": difficulty_match.group(1)}
-                else:
-                    # 如果无法解析，尝试从数字中提取
-                    numbers = re.findall(r'[1-5]', answer_content)
-                    if numbers:
-                        result = {"difficulty_likert": numbers[0]}
-                    else:
-                        result = {"difficulty_likert": "3"}  # 默认中等难度
-
+            result = parse_difficulty(answer_content)
             print(f"ChatGPT 难度评估结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
             return result
 
         except Exception as e:
             print(f"获取ChatGPT难度评估时发生错误: {str(e)}")
-            return {"difficulty_likert": "3"}  # 出错时返回默认中等难度
+            return {"difficulty_likert": ""}
 
 
 def check_file_encoding(file_path):

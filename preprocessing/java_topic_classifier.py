@@ -73,7 +73,7 @@ class DeepSeekClient:
 
 def load_questions_from_excel(excel_path: str):
     """
-    读取Excel文件，返回题目列表，每个元素为字典，包含Question和ChoicesA-E。
+    读取Excel文件，返回题目列表，每个元素为字典，包含Question和ChoicesA-F。
     """
     df = pd.read_excel(excel_path)
     questions = []
@@ -84,90 +84,15 @@ def load_questions_from_excel(excel_path: str):
             'ChoicesB': row.get('ChoicesB', ''),
             'ChoicesC': row.get('ChoicesC', ''),
             'ChoicesD': row.get('ChoicesD', ''),
-            'ChoicesE': row.get('ChoicesE', '')
+            'ChoicesE': row.get('ChoicesE', ''),
+            'ChoicesF': row.get('ChoicesF', '')
         }
         questions.append(question)
     return questions
 
-def ensure_all_categories_covered(results, client: DeepSeekClient):
-    """
-    确保所有6个主题都被包含在分类结果中。
-    如果某个主题没有被使用，会重新分类一些题目来填补。
-    """
-    df_temp = pd.DataFrame(results)
-    used_categories = set(df_temp['分类结果'].unique())
-    missing_categories = set(CATEGORIES) - used_categories
-    
-    if not missing_categories:
-        print("✓ 所有6个主题都已被包含在分类结果中")
-        return results
-    
-    print(f"⚠ 发现缺失的主题: {missing_categories}")
-    print("正在重新分类一些题目以确保所有主题都被包含...")
-    
-    # 为每个缺失的主题重新分类一道题目
-    for missing_cat in missing_categories:
-        # 找到一道可能适合该主题的题目（优先选择"未识别"的题目）
-        target_idx = None
-        for idx, result in enumerate(results):
-            if result['分类结果'] == "未识别":
-                target_idx = idx
-                break
-        
-        # 如果没有"未识别"的题目，选择第一道题目
-        if target_idx is None:
-            target_idx = 0
-        
-        # 使用特殊的提示词强制分类到缺失的主题
-        question = results[target_idx]['Question']
-        prompt = f"题目：{question}\n\n请将此题目分类到以下主题之一：{missing_cat}"
-        
-        # 使用更具体的系统提示
-        system_prompt = (
-            f"你是一名Java专家。请将以下题目分类到主题 '{missing_cat}'。"
-            f"如果题目确实与该主题相关，请返回 '{missing_cat}'。"
-            f"如果不太相关，请从以下6个主题中选择最合适的：\n"
-            + "\n".join([f"{i+1}. {cat}" for i, cat in enumerate(CATEGORIES)])
-        )
-        
-        # 临时修改系统提示
-        original_classify = client.classify
-        def temp_classify(prompt):
-            data = {
-                "model": client.model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": prompt}
-                ],
-                "temperature": 0.2,
-                "max_tokens": 4096
-            }
-            try:
-                response = requests.post(client.api_url, headers=client.headers, json=data, timeout=60)
-                response.raise_for_status()
-                result = response.json()
-                content = result["choices"][0]["message"]["content"]
-                category = content.strip().split('\n')[-1].strip()
-                if category and category[0].isdigit() and '. ' in category:
-                    category = category.split('. ', 1)[1]
-                if category not in CATEGORIES:
-                    return missing_cat  # 强制返回缺失的主题
-                return category
-            except Exception as e:
-                print(f"重新分类失败: {e}")
-                return missing_cat
-        
-        new_category = temp_classify(prompt)
-        results[target_idx]['分类结果'] = new_category
-        print(f"已将第{target_idx+1}题重新分类为: {new_category}")
-        time.sleep(1)
-    
-    return results
-
 def classify_with_deepseek(questions, client: DeepSeekClient, output_path: str):
     """
     批量调用 deepseek V3，对所有题目进行主题分类，并保存结果。
-    确保所有6个主题都被包含。
     """
     results = []
     for idx, q in enumerate(questions):
@@ -180,9 +105,6 @@ def classify_with_deepseek(questions, client: DeepSeekClient, output_path: str):
         print(f"已完成第{idx+1}/{len(questions)}题 分类: {category}")
         time.sleep(1)  # 防止API限流，可根据实际情况调整
     
-    # 确保所有6个主题都被包含
-    results = ensure_all_categories_covered(results, client)
-    
     # 保存为Excel
     df = pd.DataFrame(results)
     df.to_excel(output_path, index=False)
@@ -193,14 +115,6 @@ def classify_with_deepseek(questions, client: DeepSeekClient, output_path: str):
     for cat, count in category_counts.items():
         print(f"{cat}: {count}")
     
-    # 验证所有主题都被包含
-    used_categories = set(category_counts.index)
-    all_categories = set(CATEGORIES)
-    if used_categories == all_categories:
-        print("✓ 验证通过：所有6个主题都已被包含")
-    else:
-        missing = all_categories - used_categories
-        print(f"⚠ 警告：仍有主题未被包含: {missing}")
 
 if __name__ == "__main__":
     excel_path = str(_RELEASE_ROOT / 'data/Java/OCJP_all.xlsx')

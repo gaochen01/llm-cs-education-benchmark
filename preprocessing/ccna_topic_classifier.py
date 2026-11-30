@@ -57,8 +57,8 @@ class DeepSeekClassifier:
             if response:
                 # 解析响应
                 categories_list, proportions_list, description = self.parse_response(response)
-                df.at[idx, 'Categories'] = categories_list
-                df.at[idx, 'Category_Proportions'] = proportions_list
+                df.at[idx, 'Categories'] = str(categories_list) if categories_list else 'ERROR'
+                df.at[idx, 'Category_Proportions'] = str(proportions_list) if proportions_list else ''
                 df.at[idx, 'Classification_Description'] = description
             else:
                 df.at[idx, 'Categories'] = 'ERROR'

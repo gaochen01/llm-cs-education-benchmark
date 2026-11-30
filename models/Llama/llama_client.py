@@ -6,6 +6,10 @@ import chardet
 import random
 import re
 
+from models.answer_response import parse_answer_response
+from models.difficulty_response import parse_difficulty
+
+
 class LlamaClientWithRole:
     def __init__(self, api_key, site_url="", site_name=""):
         self.api_key = api_key
@@ -18,7 +22,8 @@ class LlamaClientWithRole:
         
     def _get_expert_role(self, file_path):
         """根据文件路径获取专家角色提示"""
-        if "Java" in file_path or "java" in file_path.lower():
+        path = str(file_path).lower()
+        if "java" in path or "ocjp" in path:
             return """You are a Java expert answering choice-based questions. Please analyze based on:
 
 1. Code logic and output prediction
@@ -27,7 +32,7 @@ class LlamaClientWithRole:
 4. Complex scenario analysis (inheritance, exceptions, generics)
 
 Please carefully analyze the question and provide accurate answers."""
-        elif "CCNA" in file_path or "软考" in file_path:
+        elif "ccna" in path or "network" in path or "软考" in path:
             return """You are a network expert answering choice-based questions. Please focus on:
 
 1. Network protocols and standards
@@ -36,7 +41,7 @@ Please carefully analyze the question and provide accurate answers."""
 4. Network design and optimization
 
 Please provide accurate answers based on your expertise."""
-        elif "非专业" in file_path:
+        elif "icdl" in path or "office" in path or "非专业" in path:
             return """You are an office worker who is proficient in office software applications and possesses extensive knowledge in this field. 
 You have many years of practical experience and are well-versed in various office software operations.
 
@@ -194,55 +199,8 @@ Additional Example JSON for multiple-choice:
             if not answer_content:
                 raise Exception("API返回的content为空")
             
-            try:
-                # 清理和解析JSON
-                answer_content = answer_content.strip()
-                
-                # 移除可能的代码块标记
-                if answer_content.startswith("```json"):
-                    answer_content = answer_content.replace("```json", "").replace("```", "").strip()
-                elif answer_content.startswith("```"):
-                    answer_content = answer_content.replace("```", "").strip()
-                
-                result = json.loads(answer_content)
-            except json.JSONDecodeError:
-                # Fallback: 更稳健地从文本中提取所有可能的选项字母
-                answer_match = re.search(r'"answerletter":\s*"([A-F]+)"', answer_content)
-                reasoning_match = re.search(r'"reasoning":\s*"([^"]*)"', answer_content)
-                # Recover only an explicit, unambiguous classification field.
-                labels = {label.lower() for label in re.findall(
-                    r'(?:^|[,{])\s*"?classification"?\s*:\s*"?(Lower-order|Higher-order)"?\s*(?=[,}\r\n]|$)',
-                    answer_content, re.IGNORECASE | re.MULTILINE)}
-                classification = next(iter(labels)).capitalize() if len(labels) == 1 else "Unknown"
+            result = parse_answer_response(answer_content)
 
-                if answer_match:
-                    extracted = answer_match.group(1).upper()
-                    letters = sorted(set(re.findall(r'[A-F]', extracted)))
-                    answer = ''.join(letters) if letters else "ERROR"
-                    reasoning = reasoning_match.group(1) if reasoning_match else "无法解析推理过程"
-                    result = {
-                        "answerletter": answer,
-                        "reasoning": reasoning,
-                        "confidence_answer_likert": "3",
-                        "classification": classification,
-                        "confidence_classification_likert": ""
-                    }
-                else:
-                    # 最后的备选方案：从独立答案行中提取选项
-                    answer_line = re.search(
-                        r'(?im)^[ \t]*(?:(?:final[ \t]+)?answers?[ \t]*:[ \t]*)?([A-F]+(?:[ \t,、]+[A-F]+)*)[ \t]*[.。]?[ \t]*$',
-                        answer_content,
-                    )
-                    letters = re.findall(r'[A-F]', answer_line.group(1).upper()) if answer_line else []
-                    answer = ''.join(sorted(set(letters))) if letters else "ERROR"
-                    result = {
-                        "answerletter": answer,
-                        "reasoning": answer_content[:200],
-                        "confidence_answer_likert": "2",
-                        "classification": classification,
-                        "confidence_classification_likert": ""
-                    }
-            
             print(f"Llama API返回结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
             return result
             
@@ -346,25 +304,7 @@ Your thinking process will be captured separately in reasoning_content.'''
             if not answer_content:
                 raise Exception("API返回的content为空")
             
-            try:
-                result = json.loads(answer_content)
-            except json.JSONDecodeError:
-                # Fallback: try to extract a single digit 1-5 as difficulty
-                match = re.search(r'\b([1-5])\b', answer_content)
-                difficulty = match.group(1) if match else "3"
-                result = {"difficulty_likert": difficulty}
-
-            if "difficulty_likert" not in result:
-                # Normalize possibly different key names
-                for k in list(result.keys()):
-                    if k.lower() in ["difficulty", "difficulty_score", "likert", "difficulty_level"]:
-                        result["difficulty_likert"] = str(result[k]).strip()
-                        break
-
-            # sanitize value
-            value = str(result.get("difficulty_likert", "3")).strip()
-            value = re.sub(r"[^1-5]", "", value)[:1] or "3"
-            result["difficulty_likert"] = value
+            result = parse_difficulty(answer_content)
 
             print(f"Llama API难度评估结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
             return result

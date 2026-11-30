@@ -4,6 +4,8 @@ import os
 from datetime import datetime
 from openpyxl.utils import get_column_letter
 
+from models.difficulty_response import RATINGS
+
 
 class DifficultyEvaluator:
     def __init__(self, client, model_name, max_retries=3, retry_delay=8):
@@ -43,7 +45,7 @@ class DifficultyEvaluator:
                         raise ValueError("问题文本为空")
 
                     choices = {}
-                    for label in ['A', 'B', 'C', 'D', 'E']:
+                    for label in ['A', 'B', 'C', 'D', 'E', 'F']:
                         for key in [f"choices{label.lower()}", f"choices{label}"]:
                             if key in df.columns and pd.notna(row.get(key, None)):
                                 text_val = str(row[key])
@@ -59,13 +61,10 @@ class DifficultyEvaluator:
                     ret = self.client.get_difficulty(text=text, file_path=input_file)
 
                     difficulty_str = str(ret.get("difficulty_likert", "")).strip()
-                    df.loc[idx, f"{self.model_name}_difficulty_likert"] = difficulty_str
-
-                    if difficulty_str.isdigit():
-                        val = int(difficulty_str)
-                        if 1 <= val <= 5:
-                            sum_difficulty += val
-                            count_valid += 1
+                    if difficulty_str in RATINGS:
+                        df.loc[idx, f"{self.model_name}_difficulty_likert"] = difficulty_str
+                        sum_difficulty += int(difficulty_str)
+                        count_valid += 1
                 except Exception as e:
                     print(f"! 处理出错: {str(e)}")
 

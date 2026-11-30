@@ -1,9 +1,10 @@
-# Inferred from source imports; original experiment versions were not recorded.
-pandas
-openpyxl
-requests
-chardet
-openai
-httpx
-tenacity
-urllib3
+# Direct dependencies used for the release smoke tests (Python 3.12).
+# The exact package versions used for the original experiment were not recorded.
+pandas==2.2.2
+openpyxl==3.1.5
+requests==2.32.3
+chardet==4.0.0
+openai==1.97.1
+httpx==0.27.0
+tenacity==8.2.3
+urllib3==2.2.3

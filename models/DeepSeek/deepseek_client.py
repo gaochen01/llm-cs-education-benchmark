@@ -12,6 +12,10 @@ import httpx
 import random
 import re
 
+from models.answer_response import parse_answer_response
+from models.difficulty_response import parse_difficulty
+
+
 try:
     from .response_fields import normalize_response, parse_reasoning_response
 except ImportError:
@@ -42,7 +46,8 @@ class DeepSeekClientWithRole:
         
     def _get_expert_role(self, file_path):
         """根据文件路径获取专家角色提示"""
-        if "Java" in file_path or "java" in file_path.lower():
+        path = str(file_path).lower()
+        if "java" in path or "ocjp" in path:
             return """You are a Java expert answering choice-based questions. Please analyze based on:
 
 1. Code logic and output prediction
@@ -51,7 +56,7 @@ class DeepSeekClientWithRole:
 4. Complex scenario analysis (inheritance, exceptions, generics)
 
 Please carefully analyze the question and provide accurate answers."""
-        elif "CCNA" in file_path or "软考" in file_path:
+        elif "ccna" in path or "network" in path or "软考" in path:
             return """You are a network expert answering choice-based questions. Please focus on:
 
 1. Network protocols and standards
@@ -60,7 +65,7 @@ Please carefully analyze the question and provide accurate answers."""
 4. Network design and optimization
 
 Please provide accurate answers based on your expertise."""
-        elif "非专业" in file_path:
+        elif "icdl" in path or "office" in path or "非专业" in path:
             return """You are an office worker who is proficient in office software applications and possesses extensive knowledge in this field. 
 You have many years of practical experience and are well-versed in various office software operations.
 
@@ -293,41 +298,11 @@ IMPORTANT: Your analysis and reasoning should be in reasoning_content, but your 
                 
             print(f"API返回原始内容: {ret_raw[:200]}...")  # 只打印前200个字符
                 
-            # 清理和解析JSON
-            ret_raw = ret_raw.strip()
-            
-            # 检查是否是完整的JSON
-            if not ret_raw.startswith('{') or not ret_raw.endswith('}'):
-                print("警告: 返回内容可能不完整，尝试修复...")
-                # 尝试找到最后一个完整的JSON对象
-                last_brace = ret_raw.rfind('}')
-                if last_brace != -1:
-                    ret_raw = ret_raw[:last_brace + 1]
-                    print("已截取到最后一个完整的JSON对象")
-            
-            if ret_raw.startswith("```json"):
-                ret_raw = ret_raw.replace("```json", "").replace("```", "").strip()
-            
-            try:
-                result = json.loads(ret_raw)
-                print("JSON解析成功")
-                return normalize_response(result)
-            except json.JSONDecodeError as json_error:
-                print(f"JSON解析失败: {str(json_error)}")
-                print(f"尝试清理后重新解析...")
-                # 尝试清理后重新解析
-                ret_raw = ret_raw.replace('\n', ' ').replace('\r', ' ')
-                # 移除可能的转义字符
-                ret_raw = ret_raw.replace('\\"', '"')
-                try:
-                    result = json.loads(ret_raw)
-                    print("清理后JSON解析成功")
-                    return normalize_response(result)
-                except json.JSONDecodeError as json_error2:
-                    print(f"清理后JSON解析仍然失败: {str(json_error2)}")
-                    print(f"原始内容: {ret_raw}")
-                    raise
-                
+            result = parse_answer_response(ret_raw)
+            if result.get("answerletter") in (None, "ERROR"):
+                raise ValueError("API返回内容缺少可解析的答案")
+            return result
+
         except Exception as e:
             print(f"获取答案时发生错误: {str(e)}")
             print(f"错误类型: {type(e).__name__}")
@@ -419,62 +394,11 @@ Your thinking process will be captured separately in reasoning_content.'''
             if not message:
                 raise Exception("API返回无效响应 (no message in choice)")
                 
-            # 检查content和reasoning_content
-            ret_raw = message.content
-            reasoning_content = ""
-            
-            if hasattr(message, 'reasoning_content') and message.reasoning_content:
-                reasoning_content = message.reasoning_content
-                print("检测到reasoning_content")
-            
-            if not ret_raw and reasoning_content:
-                print("使用reasoning_content作为响应内容")
-                # 从reasoning中提取难度
-                try:
-                    # 尝试找到难度数字
-                    difficulty_match = re.search(r'\b([1-5])\b', reasoning_content)
-                    if difficulty_match:
-                        difficulty = difficulty_match.group(1)
-                        result = {"difficulty_likert": difficulty}
-                    else:
-                        # 默认难度
-                        result = {"difficulty_likert": "3"}
-                    
-                    result["reasoning_content"] = reasoning_content
-                    print(f"从reasoning_content提取的难度评估结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
-                    return result
-                    
-                except Exception as e:
-                    print(f"从reasoning_content提取难度时出错: {str(e)}")
-                    # 返回默认值
-                    result = {"difficulty_likert": "3", "reasoning_content": reasoning_content}
-                    return result
-
-            if not ret_raw:
-                raise Exception("API返回的content为空且无法从reasoning_content提取")
-
-            try:
-                result = json.loads(ret_raw)
-            except json.JSONDecodeError:
-                # Fallback: try to extract a single digit 1-5 as difficulty
-                match = re.search(r'\b([1-5])\b', ret_raw)
-                if not match and reasoning_content:
-                    match = re.search(r'\b([1-5])\b', reasoning_content)
-                difficulty = match.group(1) if match else "3"
-                result = {"difficulty_likert": difficulty}
-
-            if "difficulty_likert" not in result:
-                # Normalize possibly different key names
-                for k in list(result.keys()):
-                    if k.lower() in ["difficulty", "difficulty_score", "likert", "difficulty_level"]:
-                        result["difficulty_likert"] = str(result[k]).strip()
-                        break
-
-            # sanitize value
-            value = str(result.get("difficulty_likert", "3")).strip()
-            value = re.sub(r"[^1-5]", "", value)[:1] or "3"
-            result["difficulty_likert"] = value
-
+            reasoning_content = getattr(message, "reasoning_content", None) or ""
+            content = (message.content or "").strip()
+            if not content and not reasoning_content:
+                raise ValueError("Empty difficulty response")
+            result = parse_difficulty(content or reasoning_content)
             result["reasoning_content"] = reasoning_content
             print(f"API难度评估结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
             return result

@@ -1,3 +1,4 @@
+from models.answer_response import answer_matches_key
 import pandas as pd
 import json
 import re
@@ -92,26 +93,24 @@ class ExamEvaluator:
                         text = instruction + "\n" + text
 
                     ret = None
-                    retry_count = 0
-                    last_error = None
                     
-                    while retry_count < self.max_retries:
+                    for attempt in range(1, self.max_retries + 1):
                         try:
-                            print(f"尝试获取答案 (第{retry_count + 1}次)...")
+                            print(f"尝试获取答案 (第{attempt}次)...")
                             ret = self.client.get_answer(
                                 text, 
                                 question_type=question_type, 
                                 file_path=input_file
                             )
-                            if ret:
-                                break
+                            if not isinstance(ret, dict) or not ret.get("answerletter"):
+                                raise ValueError("API返回内容缺少 answerletter")
+                            break
                         except Exception as e:
-                            last_error = str(e)
-                            print(f"API调用失败: {last_error}，第{retry_count + 1}次重试...")
-                            retry_count += 1
-                            if retry_count < self.max_retries:
+                            ret = None
+                            print(f"第{attempt}次获取答案失败: {e}")
+                            if attempt < self.max_retries:
                                 time.sleep(self.retry_delay)
-                    
+
                     if ret:
                         for key, value in ret.items():
                             if isinstance(value, str):
@@ -133,13 +132,7 @@ class ExamEvaluator:
                         print("模型返回结果:")
                         print(json.dumps(ret, ensure_ascii=False, indent=2))
                         
-                        model_answer_clean = ''.join(re.findall(r'[A-Z]', df.loc[idx, f"{self.model_name}_answerletter"]))
-                        correct_answer_clean = ''.join(re.findall(r'[A-Z]', answers_text))
-
-                        model_answer_set = set(model_answer_clean)
-                        correct_answer_set = set(correct_answer_clean)
-
-                        if model_answer_set == correct_answer_set:
+                        if answer_matches_key(ret["answerletter"], answers_text):
                             df.loc[idx, f"{self.model_name}_whether_correct"] = "Correct"
                             df.loc[idx, f"{self.model_name}_score"] = 1
                             self.total_score += 1
@@ -148,7 +141,7 @@ class ExamEvaluator:
                             df.loc[idx, f"{self.model_name}_whether_correct"] = "Incorrect"
                             df.loc[idx, f"{self.model_name}_score"] = 0
                             print("✗ 答案错误")
-                            print(f"正确答案: {correct_answer_clean}")
+                            print(f"正确答案: {answers_text}")
                     else:
                         df.loc[idx, f"{self.model_name}_answerletter"] = "ERROR"
                         df.loc[idx, f"{self.model_name}_score"] = 0

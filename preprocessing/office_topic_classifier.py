@@ -69,7 +69,8 @@ class OfficeTopicClassifier:
                 'ChoicesB': row.get('ChoicesB', ''),
                 'ChoicesC': row.get('ChoicesC', ''),
                 'ChoicesD': row.get('ChoicesD', ''),
-                'ChoicesE': row.get('ChoicesE', '')
+                'ChoicesE': row.get('ChoicesE', ''),
+                'ChoicesF': row.get('ChoicesF', '')
             }
             questions.append(question)
         return questions
@@ -77,7 +78,12 @@ class OfficeTopicClassifier:
     def classify_with_deepseek(self, questions, client: DeepSeekClient, output_path: str):
         results = []
         for idx, q in enumerate(questions):
-            prompt = f"题目：{q['Question']}\nA. {q['ChoicesA']}\nB. {q['ChoicesB']}\nC. {q['ChoicesC']}\nD. {q['ChoicesD']}\nE. {q['ChoicesE']}"
+            lines = [f"题目：{q['Question']}"]
+            for letter in "ABCDEF":
+                value = q.get(f"Choices{letter}")
+                if pd.notna(value) and str(value).strip():
+                    lines.append(f"{letter}. {value}")
+            prompt = "\n".join(lines)
             category = client.classify(prompt)
             q_result = q.copy()
             q_result['分类结果'] = category
