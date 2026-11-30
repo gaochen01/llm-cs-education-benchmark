@@ -27,7 +27,7 @@ def parse_reasoning_response(reasoning):
     if isinstance(parsed, dict) and parsed.get('answerletter'):
         result = parsed
     else:
-        match = re.search(r'(?im)^\s*(?:final\s+)?answers?\s*:\s*([A-E]+)\s*[.。]?\s*$', reasoning)
+        match = re.search(r'(?im)^\s*(?:final\s+)?answers?\s*:\s*([A-F]+)\s*[.。]?\s*$', reasoning)
         if not match:
             raise ValueError('reasoning_content 中没有明确的 Answer 字段，不能猜测答案')
         result = {'answerletter': ''.join(sorted(set(match.group(1).upper()))), 'reasoning': reasoning}

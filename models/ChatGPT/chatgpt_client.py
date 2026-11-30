@@ -222,7 +222,7 @@ Requirements:
                 result = json.loads(answer_content)
             except json.JSONDecodeError:
                 # 尝试从非JSON格式中提取信息
-                answer_match = re.search(r'"answerletter":\s*"([A-E]+)"', answer_content)
+                answer_match = re.search(r'"answerletter":\s*"([A-F]+)"', answer_content)
                 reasoning_match = re.search(r'"reasoning":\s*"([^"]*)"', answer_content)
                 # Recover only an explicit, unambiguous classification field.
                 labels = {label.lower() for label in re.findall(
@@ -232,7 +232,7 @@ Requirements:
                 
                 if answer_match:
                     extracted = answer_match.group(1).upper()
-                    letters = sorted(set(re.findall(r'[A-E]', extracted)))
+                    letters = sorted(set(re.findall(r'[A-F]', extracted)))
                     answer = ''.join(letters) if letters else "ERROR"
                     reasoning = reasoning_match.group(1) if reasoning_match else "无法解析推理过程"
                     result = {
@@ -243,7 +243,11 @@ Requirements:
                         "confidence_classification_likert": ""
                     }
                 else:
-                    letters = re.findall(r'[A-E]', answer_content.upper())
+                    answer_line = re.search(
+                        r'(?im)^[ \t]*(?:(?:final[ \t]+)?answers?[ \t]*:[ \t]*)?([A-F]+(?:[ \t,、]+[A-F]+)*)[ \t]*[.。]?[ \t]*$',
+                        answer_content,
+                    )
+                    letters = re.findall(r'[A-F]', answer_line.group(1).upper()) if answer_line else []
                     answer = ''.join(sorted(set(letters))) if letters else "ERROR"
                     result = {
                         "answerletter": answer,

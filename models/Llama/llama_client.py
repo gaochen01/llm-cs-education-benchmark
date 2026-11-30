@@ -80,7 +80,7 @@ Please answer each question according to the following requirements:
    - For {question_type}-choice questions, return {answer_format}.
    - Use uppercase letters.
    - Single-choice: return exactly ONE uppercase letter.
-   - Multiple-choice: there are at least TWO correct options. Evaluate A-E individually and return ALL correct letters concatenated in alphabetical order without any separators (e.g., AB, BCD). Do NOT use commas, spaces, or other characters.
+   - Multiple-choice: there are at least TWO correct options. Evaluate each listed option individually and return ALL correct letters concatenated in alphabetical order without any separators (e.g., AB, BCD). Do NOT use commas, spaces, or other characters.
 
 2. Provide Explanation (Field name: "reasoning"):
    - Keep explanation concise (max 100 words).
@@ -207,7 +207,7 @@ Additional Example JSON for multiple-choice:
                 result = json.loads(answer_content)
             except json.JSONDecodeError:
                 # Fallback: 更稳健地从文本中提取所有可能的选项字母
-                answer_match = re.search(r'"answerletter":\s*"([A-E]+)"', answer_content)
+                answer_match = re.search(r'"answerletter":\s*"([A-F]+)"', answer_content)
                 reasoning_match = re.search(r'"reasoning":\s*"([^"]*)"', answer_content)
                 # Recover only an explicit, unambiguous classification field.
                 labels = {label.lower() for label in re.findall(
@@ -217,7 +217,7 @@ Additional Example JSON for multiple-choice:
 
                 if answer_match:
                     extracted = answer_match.group(1).upper()
-                    letters = sorted(set(re.findall(r'[A-E]', extracted)))
+                    letters = sorted(set(re.findall(r'[A-F]', extracted)))
                     answer = ''.join(letters) if letters else "ERROR"
                     reasoning = reasoning_match.group(1) if reasoning_match else "无法解析推理过程"
                     result = {
@@ -228,8 +228,12 @@ Additional Example JSON for multiple-choice:
                         "confidence_classification_likert": ""
                     }
                 else:
-                    # 最后的备选方案：从整个响应中提取所有 A-E
-                    letters = re.findall(r'[A-E]', answer_content.upper())
+                    # 最后的备选方案：从独立答案行中提取选项
+                    answer_line = re.search(
+                        r'(?im)^[ \t]*(?:(?:final[ \t]+)?answers?[ \t]*:[ \t]*)?([A-F]+(?:[ \t,、]+[A-F]+)*)[ \t]*[.。]?[ \t]*$',
+                        answer_content,
+                    )
+                    letters = re.findall(r'[A-F]', answer_line.group(1).upper()) if answer_line else []
                     answer = ''.join(sorted(set(letters))) if letters else "ERROR"
                     result = {
                         "answerletter": answer,

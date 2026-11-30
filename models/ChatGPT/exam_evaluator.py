@@ -88,7 +88,7 @@ class ExamEvaluator:
 
                     question_text = str(row["question"])
                     choices = {}
-                    for label in ['A', 'B', 'C', 'D', 'E']:
+                    for label in ['A', 'B', 'C', 'D', 'E', 'F']:
                         choice_cols = [f"choices{label.lower()}", f"choices{label}"]
                         for choice_col in choice_cols:
                             if choice_col in df.columns and pd.notna(row[choice_col]):
@@ -97,6 +97,8 @@ class ExamEvaluator:
                                     choice_text = choice_text.split("Correct Answer:")[0].strip()
                                 if "Section:" in choice_text:
                                     choice_text = choice_text.split("Section:")[0].strip()
+                                if not choice_text.strip():
+                                    continue
                                 choices[label] = choice_text
                                 break
 

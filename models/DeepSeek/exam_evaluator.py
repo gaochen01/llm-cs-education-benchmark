@@ -61,7 +61,7 @@ class ExamEvaluator:
             # 确保 DataFrame 的所有列使用 UTF-8 编码
             for col in df.columns:
                 if df[col].dtype == 'object':
-                    df[col] = df[col].apply(lambda x: x.encode('utf-8').decode('utf-8') if isinstance(x, str) else str(x))
+                    df[col] = df[col].map(str, na_action='ignore')
 
             # 检查题目和答案文件的长度是否相同
             if len(df) != len(df_answers):
@@ -96,7 +96,7 @@ class ExamEvaluator:
                     
                     question_text = str(row["question"])
                     choices = {}
-                    for label in ['A', 'B', 'C', 'D', 'E']:
+                    for label in ['A', 'B', 'C', 'D', 'E', 'F']:
                         # 尝试不同大小写的列名
                         choice_cols = [f"choices{label.lower()}", f"choices{label}"]
                         for choice_col in choice_cols:
@@ -107,6 +107,8 @@ class ExamEvaluator:
                                     choice_text = choice_text.split("Correct Answer:")[0].strip()
                                 if "Section:" in choice_text:
                                     choice_text = choice_text.split("Section:")[0].strip()
+                                if not choice_text.strip():
+                                    continue
                                 choices[label] = choice_text
                                 break  # 找到匹配的列名后跳出内层循环
 

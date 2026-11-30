@@ -90,7 +90,7 @@ Please answer each question according to the following requirements:
    - For {question_type}-choice questions, return {answer_format}.
    - Use uppercase letters.
    - Single-choice: return exactly ONE uppercase letter.
-   - Multiple-choice: there are at least TWO correct options. Evaluate A-E individually and return ALL correct letters concatenated in alphabetical order without any separators (e.g., AB, BCD). Do NOT use commas, spaces, or other characters.
+   - Multiple-choice: there are at least TWO correct options. Evaluate each listed option individually and return ALL correct letters concatenated in alphabetical order without any separators (e.g., AB, BCD). Do NOT use commas, spaces, or other characters.
 
 2. Provide Explanation (Field name: "reasoning"):
    - Keep explanation concise (max 100 words).
@@ -186,7 +186,11 @@ Your thinking process will be captured separately in reasoning_content.'''
                 result = json.loads(answer_content)
             except json.JSONDecodeError:
                 # Fallback: Extract answer from reasoning_content
-                letters = re.findall(r'[A-E]', reasoning_content.upper())
+                answer_line = re.search(
+                    r'(?im)^[ \t]*(?:(?:final[ \t]+)?answers?[ \t]*:[ \t]*)?([A-F]+(?:[ \t,、]+[A-F]+)*)[ \t]*[.。]?[ \t]*$',
+                    (answer_content + "\n" + reasoning_content),
+                )
+                letters = re.findall(r'[A-F]', answer_line.group(1).upper()) if answer_line else []
                 # Recover only explicit labels; disagreement remains unknown.
                 labels = {label.lower() for label in re.findall(
                     r'(?:^|[,{])\s*"?classification"?\s*:\s*"?(Lower-order|Higher-order)"?\s*(?=[,}\r\n]|$)',

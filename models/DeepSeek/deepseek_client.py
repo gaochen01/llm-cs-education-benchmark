@@ -131,7 +131,7 @@ Please answer each question according to the following requirements:
    - For {question_type}-choice questions, return {answer_format}.
    - Your answer should be in uppercase letters.
    - Single-choice: return exactly ONE uppercase letter.
-   - Multiple-choice: there are at least TWO correct options. Evaluate A-E individually and return ALL correct letters concatenated in alphabetical order without any separators (e.g., AB, BCD). Do NOT use commas, spaces, or other characters.
+   - Multiple-choice: there are at least TWO correct options. Evaluate each listed option individually and return ALL correct letters concatenated in alphabetical order without any separators (e.g., AB, BCD). Do NOT use commas, spaces, or other characters.
 
 2. Provide Explanation (Field name: "reasoning"):
    - Keep your explanation extremely concise (max 100 words).
@@ -205,14 +205,13 @@ IMPORTANT: Your analysis and reasoning should be in reasoning_content, but your 
             # 增加随机延迟，避免请求过于频繁
             time.sleep(random.uniform(0.5, 1.0))
             
-            # 检查问题复杂度，调整参数
+            temperature = 0.3
+            # 根据问题复杂度调整输出长度上限
             question_complexity = self._assess_question_complexity(text)
             if question_complexity == "high":
-                print("检测到高复杂度问题，将使用更保守的参数设置")
-                temperature = 0.1  # 降低温度以提高一致性
+                print("检测到高复杂度问题，将使用更大的输出长度上限")
                 max_tokens = 65536  # 使用API支持的最大token限制
             else:
-                temperature = 0.3
                 max_tokens = 32000  # 降低普通问题的token限制
             
             # 检测问题语言
